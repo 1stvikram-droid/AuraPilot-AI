@@ -190,7 +190,7 @@ private lateinit var modelInput: EditText
 super.onCreate(savedInstanceState)
 ​val prefs = getSharedPreferences("aurapilot_prefs", Context.MODE_PRIVATE)
 val savedKey = prefs.getString("gemini_api_key", "") ?: ""
-val savedModel = prefs.getString("gemini_model", "gemini-3.8-flash") ?: "gemini-3.8-flash"
+val savedModel = prefs.getString("gemini_model", "gemini-2.5-flash") ?: "gemini-2.5-flash"
 ​val scroll = ScrollView(this).apply {
 setBackgroundColor(Color.parseColor("#060913"))
 }
@@ -239,7 +239,7 @@ LinearLayout.LayoutParams.WRAP_CONTENT
 }
 card1.addView(apiKeyInput)
 ​modelInput = EditText(this).apply {
-hint = "Model ID (default: gemini-3.8-flash)"
+hint = "Model ID (default: gemini-2.5-flash)"
 setText(savedModel)
 setHintTextColor(Color.parseColor("#64748B"))
 setTextColor(Color.parseColor("#7DD3FC"))
@@ -262,7 +262,7 @@ LinearLayout.LayoutParams.WRAP_CONTENT
 }
 ​val saveBtn = makeButton("Save Key", "#10B981", "#06130F") {
 val k = apiKeyInput.text.toString().trim()
-val m = modelInput.text.toString().trim().ifEmpty { "gemini-3.8-flash" }
+val m = modelInput.text.toString().trim().ifEmpty { "gemini-2.5-flash" }
 prefs.edit()
 .putString("gemini_api_key", k)
 .putString("gemini_model", m)
@@ -294,7 +294,7 @@ card2.addView(enableBtn)
 ​// Android 13/14/15 Restricted Settings helper
 val card3 = makeCard()
 card3.addView(makeHeading("Android 13 / 14 / 15 Users (Important)"))
-card3.addView(makeHint("Agar Accessibility ON karte waqt 'Restricted setting' likha aaye: neeche 'Open App Info' tap karein -> upar right mein 3 dots (⋮) tap karein -> 'Allow restricted settings' dabakar wapas Accessibility ON karein."))
+card3.addView(makeHint("Agar Accessibility ON karte waqt 'Restricted setting' likha aaye: neeche 'Open App Info' tap karein -> upar right mein 3 dots tap karein -> 'Allow restricted settings' dabakar wapas Accessibility ON karein."))
 ​val appInfoBtn = makeButton("Open App Info (Allow Restricted)", "#312E81", "#E0E7FF") {
 val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
 data = Uri.parse("package:$packageName")
@@ -322,11 +322,11 @@ refreshAccessibilityStatus()
 ​private fun refreshAccessibilityStatus() {
 val active = isAccessibilityEnabled()
 if (active) {
-statusBadge.text = "● STATUS: ACTIVE — Floating AI Bar is running on your phone!"
+statusBadge.text = "STATUS: ACTIVE - Floating AI Bar is running on your phone!"
 statusBadge.setTextColor(Color.parseColor("#6EE7B7"))
 statusBadge.background = roundedBg("#064E3B", "#10B981", 14)
 } else {
-statusBadge.text = "● STATUS: NOT ENABLED — Tap Step 2 below to start AuraPilot"
+statusBadge.text = "STATUS: NOT ENABLED - Tap Step 2 below to start AuraPilot"
 statusBadge.setTextColor(Color.parseColor("#FDE68A"))
 statusBadge.background = roundedBg("#451A03", "#F59E0B", 14)
 }
@@ -520,8 +520,7 @@ windowManager.removeView(it)
 }
 }
 }
-​/* ==================== 1. FLOATING OVERLAY ==================== */
-private fun createFloatingOverlay() {
+​private fun createFloatingOverlay() {
 val container = LinearLayout(this).apply {
 orientation = LinearLayout.VERTICAL
 setPadding(dp(12), dp(8), dp(12), dp(8))
@@ -544,8 +543,9 @@ setPadding(dp(4), dp(2), dp(8), dp(2))
 }
 statusTextView = statusLabel
 ​val moveBtn = Button(this).apply {
-text = "↕"
-textSize = 12f
+text = "Move"
+isAllCaps = false
+textSize = 11f
 setTextColor(Color.WHITE)
 minWidth = 0
 minimumWidth = 0
@@ -622,4 +622,458 @@ toggleBtn.text = "Ask"
 setOverlayFocusable(false)
 startAutonomousGoal(cmd)
 } else {
-showToast("Koi task likhein!
+showToast("Koi task likhein!")
+}
+}
+}
+runButton = btnRun
+​val btnStop = Button(this).apply {
+text = "Stop"
+isAllCaps = false
+textSize = 12f
+setTextColor(Color.WHITE)
+visibility = View.GONE
+background = GradientDrawable().apply {
+setColor(Color.parseColor("#EF4444"))
+cornerRadius = dp(12).toFloat()
+}
+setPadding(dp(14), dp(8), dp(14), dp(8))
+layoutParams = LinearLayout.LayoutParams(
+LinearLayout.LayoutParams.WRAP_CONTENT,
+LinearLayout.LayoutParams.WRAP_CONTENT
+).apply { leftMargin = dp(8) }
+setOnClickListener { stopCurrentTask("Task stopped.") }
+}
+stopButton = btnStop
+​actionRow.addView(btnRun)
+actionRow.addView(btnStop)
+panel.addView(input)
+panel.addView(actionRow)
+container.addView(panel)
+​inputPanel = panel
+floatingRootView = container
+​val params = WindowManager.LayoutParams(
+WindowManager.LayoutParams.WRAP_CONTENT,
+WindowManager.LayoutParams.WRAP_CONTENT,
+WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+PixelFormat.TRANSLUCENT
+).apply {
+gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+y = dp(42)
+}
+​windowManager.addView(container, params)
+}
+​private fun toggleOverlayPosition() {
+val root = floatingRootView ?: return
+val params = root.layoutParams as WindowManager.LayoutParams
+isOverlayAtTop = !isOverlayAtTop
+params.gravity = (if (isOverlayAtTop) Gravity.TOP else Gravity.BOTTOM) or Gravity.CENTER_HORIZONTAL
+params.y = dp(48)
+windowManager.updateViewLayout(root, params)
+}
+​private fun toggleOverlayExpansion(toggleBtn: Button) {
+isOverlayExpanded = !isOverlayExpanded
+inputPanel?.visibility = if (isOverlayExpanded) View.VISIBLE else View.GONE
+toggleBtn.text = if (isOverlayExpanded) "Hide" else "Ask"
+setOverlayFocusable(isOverlayExpanded)
+}
+​private fun setOverlayFocusable(focusable: Boolean) {
+val root = floatingRootView ?: return
+val params = root.layoutParams as WindowManager.LayoutParams
+params.flags = if (focusable) {
+WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+} else {
+WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+}
+params.width = if (focusable) {
+(resources.displayMetrics.widthPixels * 0.92).toInt()
+} else {
+WindowManager.LayoutParams.WRAP_CONTENT
+}
+windowManager.updateViewLayout(root, params)
+}
+​private fun updateStatus(msg: String) {
+Handler(Looper.getMainLooper()).post {
+statusTextView?.text = msg.take(36)
+}
+}
+​private fun showToast(msg: String) {
+Handler(Looper.getMainLooper()).post {
+Toast.makeText(applicationContext, msg, Toast.LENGTH_SHORT).show()
+}
+}
+​private fun startAutonomousGoal(userGoal: String) {
+stopCurrentTask(null)
+stopButton?.visibility = View.VISIBLE
+runButton?.isEnabled = false
+​val prefs = getSharedPreferences("aurapilot_prefs", Context.MODE_PRIVATE)
+val apiKey = prefs.getString("gemini_api_key", "")?.trim().orEmpty()
+val modelId = prefs.getString("gemini_model", "gemini-2.5-flash")?.trim().orEmpty().ifEmpty { "gemini-2.5-flash" }
+​activeTaskJob = serviceScope.launch {
+val actionHistory = mutableListOf<String>()
+try {
+if (apiKey.isEmpty()) {
+updateStatus("Local mode (No API Key)")
+runBasicLocalFallback(userGoal)
+return@launch
+}
+​for (step in 1..MAX_AGENT_STEPS) {
+updateStatus("Step $step: Screen scan...")
+val nodes = captureRealScreenNodes()
+val screenJson = serializeNodesForLLM(nodes)
+​updateStatus("Step $step: AI thinking...")
+val decision = withContext(Dispatchers.IO) {
+askGeminiForNextAction(
+apiKey = apiKey,
+modelId = modelId,
+userGoal = userGoal,
+currentApp = currentForegroundPackage,
+screenElementsJson = screenJson,
+history = actionHistory
+)
+}
+​val action = decision.optString("action", "done")
+val thought = decision.optString("thought", action)
+val isSensitive = decision.optBoolean("is_sensitive", false)
+​updateStatus("S$step:$thought")
+​if (isSensitive || isTargetNodeSensitive(decision, nodes)) {
+updateStatus("Safety Pause! Confirm manually")
+showToast("Safety Guard: Payment/Sensitive button par AI ruk gaya. Khud confirm karein.")
+break
+}
+​when (action) {
+"open_app" -> {
+val appName = decision.optString("app_name", "")
+val ok = openRealApp(appName)
+actionHistory.add("S$step: open_app($appName)=$ok")
+delay(2000)
+}
+​"youtube_search" -> {
+val query = decision.optString("text", "")
+openRealYouTubeSearch(query)
+actionHistory.add("S$step: youtube_search($query)")
+delay(2400)
+}
+​"tap" -> {
+val nodeId = decision.optInt("node_id", -1)
+val target = nodes.firstOrNull { it.id == nodeId }
+if (target != null) {
+performRealTap(target.cx.toFloat(), target.cy.toFloat())
+actionHistory.add("Sstep: tap(#$nodeId '${target.text.ifBlank { target.contentDesc }}')")
+} else {
+val x = decision.optDouble("x", -1.0).toFloat()
+val y = decision.optDouble("y", -1.0).toFloat()
+if (x > 0f && y > 0f) {
+performRealTap(x, y)
+actionHistory.add("Sstep: tap($x,$y)")
+}
+}
+delay(1400)
+}
+​"type" -> {
+val nodeId = decision.optInt("node_id", -1)
+val textToType = decision.optString("text", "")
+val target = nodes.firstOrNull { it.id == nodeId }
+if (target != null) {
+performRealType(target, textToType)
+actionHistory.add("S$step: type(#$nodeId, '$textToType')")
+}
+delay(1000)
+}
+​"swipe_up" -> {
+performRealSwipe(up = true)
+actionHistory.add("S$step: swipe_up")
+delay(1200)
+}
+​"swipe_down" -> {
+performRealSwipe(up = false)
+actionHistory.add("S$step: swipe_down")
+delay(1200)
+}
+​"home" -> {
+performGlobalAction(GLOBAL_ACTION_HOME)
+actionHistory.add("S$step: HOME")
+delay(1200)
+}
+​"back" -> {
+performGlobalAction(GLOBAL_ACTION_BACK)
+actionHistory.add("S$step: BACK")
+delay(1000)
+}
+​"wait" -> {
+delay(1800)
+actionHistory.add("S$step: wait")
+}
+​"done" -> {
+val summary = decision.optString("reply", "Task complete!")
+updateStatus("Done: $summary")
+showToast(summary)
+break
+}
+​else -> {
+actionHistory.add("S$step: unknown($action)")
+delay(800)
+}
+}
+}
+} catch (e: Exception) {
+updateStatus("Err: ${e.message?.take(28)}")
+showToast("Error: ${e.message?.take(80)}")
+} finally {
+stopButton?.visibility = View.GONE
+runButton?.isEnabled = true
+}
+}
+}
+​private fun stopCurrentTask(reason: String?) {
+activeTaskJob?.cancel()
+activeTaskJob = null
+stopButton?.visibility = View.GONE
+runButton?.isEnabled = true
+if (!reason.isNullOrBlank()) updateStatus(reason)
+}
+​private suspend fun runBasicLocalFallback(cmd: String) {
+val lower = cmd.lowercase()
+when {
+lower.contains("home") -> {
+performGlobalAction(GLOBAL_ACTION_HOME)
+showToast("Home Screen par aa gaye!")
+}
+lower.contains("youtube") || lower.contains("song") || lower.contains("gaana") || lower.contains("video") -> {
+val cleanQuery = cmd.replace(
+Regex("(?i)(youtube|par|pe|mein|kholo|chalao|play|search|karo|open)"),
+""
+).trim()
+if (cleanQuery.isNotEmpty()) {
+openRealYouTubeSearch(cleanQuery)
+delay(2600)
+val nodes = captureRealScreenNodes()
+val firstVideo = nodes.firstOrNull {
+it.clickable && it.cy > 420 && (it.contentDesc.length > 15 || it.text.length > 15)
+}
+if (firstVideo != null) {
+performRealTap(firstVideo.cx.toFloat(), firstVideo.cy.toFloat())
+updateStatus("YouTube video play!")
+}
+} else {
+openRealApp("youtube")
+}
+}
+lower.contains("whatsapp") -> openRealApp("whatsapp")
+lower.contains("settings") -> openRealApp("settings")
+lower.contains("instagram") -> openRealApp("instagram")
+lower.contains("chrome") -> openRealApp("chrome")
+else -> showToast("Full smart AI ke liye AuraPilot app mein Free Gemini API Key save karein!")
+}
+}
+​private fun captureRealScreenNodes(): List<ScreenNode> {
+val root = rootInActiveWindow ?: return emptyList()
+val result = mutableListOf<ScreenNode>()
+var nextId = 1
+​fun traverse(node: AccessibilityNodeInfo?) {
+if (node == null || !node.isVisibleToUser) return
+if (node.packageName?.toString() == packageName) return
+​val rect = Rect()
+node.getBoundsInScreen(rect)
+val text = node.text?.toString()?.trim().orEmpty()
+val desc = node.contentDescription?.toString()?.trim().orEmpty()
+val actionable = node.isClickable || node.isEditable || node.isCheckable
+​if (rect.width() > 10 && rect.height() > 10 && (actionable || text.isNotEmpty() || desc.isNotEmpty())) {
+result.add(
+ScreenNode(
+id = nextId++,
+text = text.take(80),
+contentDesc = desc.take(80),
+viewId = node.viewIdResourceName?.substringAfterLast("/") ?: "",
+className = node.className?.toString()?.substringAfterLast(".") ?: "",
+clickable = node.isClickable,
+editable = node.isEditable,
+cx = rect.centerX(),
+cy = rect.centerY(),
+nodeRef = node
+)
+)
+}
+for (i in 0 until node.childCount) {
+traverse(node.getChild(i))
+}
+}
+​traverse(root)
+return result.take(90)
+}
+​private fun serializeNodesForLLM(nodes: List<ScreenNode>): String {
+val arr = JSONArray()
+for (n in nodes) {
+val obj = JSONObject().apply {
+put("id", n.id)
+if (n.text.isNotEmpty()) put("text", n.text)
+if (n.contentDesc.isNotEmpty()) put("desc", n.contentDesc)
+if (n.viewId.isNotEmpty()) put("res", n.viewId)
+put("type", n.className)
+put("click", n.clickable)
+put("edit", n.editable)
+put("x", n.cx)
+put("y", n.cy)
+}
+arr.put(obj)
+}
+return arr.toString()
+}
+​private fun isTargetNodeSensitive(decision: JSONObject, nodes: List<ScreenNode>): Boolean {
+if (decision.optString("action") != "tap") return false
+val nodeId = decision.optInt("node_id", -1)
+val node = nodes.firstOrNull { it.id == nodeId } ?: return false
+val combined = "${node.text} {node.contentDesc}{node.viewId}".lowercase()
+return SENSITIVE_KEYWORDS.any { combined.contains(it) }
+}
+​private fun openRealApp(appNameOrPackage: String): Boolean {
+val key = appNameOrPackage.trim().lowercase()
+val pkgName = KNOWN_APP_PACKAGES[key] ?: appNameOrPackage.trim()
+val launchIntent = packageManager.getLaunchIntentForPackage(pkgName)
+if (launchIntent != null) {
+launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+startActivity(launchIntent)
+return true
+}
+showToast("App '$appNameOrPackage' install nahi mila.")
+return false
+}
+​private fun openRealYouTubeSearch(query: String) {
+try {
+val intent = Intent(Intent.ACTION_SEARCH).apply {
+setPackage("com.google.android.youtube")
+putExtra("query", query)
+addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+}
+startActivity(intent)
+} catch (_: Exception) {
+val urlIntent = Intent(
+Intent.ACTION_VIEW,
+Uri.parse("https://www.youtube.com/results?search_query=${Uri.encode(query)}")
+).apply {
+addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+}
+startActivity(urlIntent)
+}
+}
+​private fun performRealTap(x: Float, y: Float) {
+val path = Path().apply { moveTo(x, y) }
+val stroke = GestureDescription.StrokeDescription(path, 0L, 90L)
+val gesture = GestureDescription.Builder().addStroke(stroke).build()
+dispatchGesture(gesture, null, null)
+}
+​private fun performRealSwipe(up: Boolean) {
+val dm = resources.displayMetrics
+val midX = dm.widthPixels * 0.5f
+val startY = if (up) dm.heightPixels * 0.78f else dm.heightPixels * 0.25f
+val endY = if (up) dm.heightPixels * 0.25f else dm.heightPixels * 0.78f
+val path = Path().apply {
+moveTo(midX, startY)
+lineTo(midX, endY)
+}
+val stroke = GestureDescription.StrokeDescription(path, 0L, 380L)
+val gesture = GestureDescription.Builder().addStroke(stroke).build()
+dispatchGesture(gesture, null, null)
+}
+​private fun performRealType(target: ScreenNode, text: String) {
+performRealTap(target.cx.toFloat(), target.cy.toFloat())
+target.nodeRef.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+val args = Bundle().apply {
+putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+}
+target.nodeRef.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+}
+​private fun askGeminiForNextAction(
+apiKey: String,
+modelId: String,
+userGoal: String,
+currentApp: String,
+screenElementsJson: String,
+history: List<String>
+): JSONObject {
+val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/$modelId:generateContent"
+val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+requestMethod = "POST"
+setRequestProperty("Content-Type", "application/json")
+setRequestProperty("x-goog-api-key", apiKey)
+connectTimeout = 15000
+readTimeout = 25000
+doOutput = true
+}
+​try {
+val systemInstruction = """
+You are AuraPilot AI controlling a REAL Android smartphone via AccessibilityService.
+Understand English, Hindi, and Hinglish goals.
+Look at the current foreground app package and visible UI nodes, and return ONLY ONE JSON object:
+{
+"thought": "short reason in Hinglish/English",
+"action": "open_app | youtube_search | tap | type | swipe_up | swipe_down | home | back | wait | done",
+"app_name": "youtube|whatsapp|settings|chrome|instagram|gmail|etc (for open_app)",
+"node_id": 12,
+"text": "text to type or youtube search query",
+"is_sensitive": false,
+"reply": "final message when done"
+}
+Rules:
+- To play a YouTube video/song, first use action "youtube_search" with query in "text", then on the next step "tap" the matching video node.
+- Set "is_sensitive": true before tapping Pay, Send Money, Place Order, or Delete buttons.
+- Output ONLY raw JSON.
+""".trimIndent()
+​val userPrompt = """
+User Goal: "$userGoal"
+Current Foreground App: $currentApp
+Previous Steps: ${history.joinToString(" -> ")}
+Visible Screen UI Nodes:
+$screenElementsJson
+""".trimIndent()
+​val payload = JSONObject().apply {
+put("systemInstruction", JSONObject().apply {
+put("parts", JSONArray().put(JSONObject().put("text", systemInstruction)))
+})
+put("contents", JSONArray().put(JSONObject().apply {
+put("parts", JSONArray().put(JSONObject().put("text", userPrompt)))
+}))
+put("generationConfig", JSONObject().apply {
+put("responseMimeType", "application/json")
+})
+}
+​OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
+​val code = conn.responseCode
+val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+val rawResponse = BufferedReader(InputStreamReader(stream)).use { it.readText() }
+if (code !in 200..299) {
+throw RuntimeException("HTTP code:{rawResponse.take(120)}")
+}
+​val root = JSONObject(rawResponse)
+val modelText = root
+.getJSONArray("candidates")
+.getJSONObject(0)
+.getJSONObject("content")
+.getJSONArray("parts")
+.getJSONObject(0)
+.getString("text")
+​val fence = "`".repeat(3)
+val cleaned = modelText
+.trim()
+.removePrefix("${fence}json")
+.removePrefix(fence)
+.removeSuffix(fence)
+.trim()
+​return JSONObject(cleaned)
+} finally {
+conn.disconnect()
+}
+}
+}
+EOF
+​- name: Build Debug APK
+run: gradle assembleDebug --no-daemon
+​- name: Upload Installable AuraPilot APK
+uses: actions/upload-artifact@v4
+with:
+name: AuraPilot-AI-APK
+path: app/build/outputs/apk/debug/app-debug.apk
+retention-days: 30
