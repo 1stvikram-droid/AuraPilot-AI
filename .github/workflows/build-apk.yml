@@ -1,0 +1,625 @@
+name: Build AuraPilot AI APK
+​on:
+push:
+branches: [ main, master ]
+workflow_dispatch:
+​jobs:
+build-apk:
+runs-on: ubuntu-latest
+​steps:
+- name: Checkout repository
+uses: actions/checkout@v4
+​- name: Set up JDK 17
+uses: actions/setup-java@v4
+with:
+java-version: '17'
+distribution: 'temurin'
+​- name: Set up Gradle 8.7
+uses: gradle/actions/setup-gradle@v4
+with:
+gradle-version: '8.7'
+​- name: Accept Android SDK Licenses
+run: |
+SDKMANAGER=(find "{ANDROID_HOME:-$ANDROID_SDK_ROOT}" -name sdkmanager 2>/dev/null | head -n 1)
+if [ -n "$SDKMANAGER" ]; then
+yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+fi
+​- name: Generate Complete AuraPilot Android Project
+run: |
+mkdir -p app/src/main/java/com/aurapilot/agent
+mkdir -p app/src/main/res/drawable
+mkdir -p app/src/main/res/values
+mkdir -p app/src/main/res/xml
+​cat << 'EOF' > settings.gradle.kts
+pluginManagement {
+repositories {
+google()
+mavenCentral()
+gradlePluginPortal()
+}
+}
+dependencyResolutionManagement {
+repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+repositories {
+google()
+mavenCentral()
+}
+}
+rootProject.name = "AuraPilotAI"
+include(":app")
+EOF
+​cat << 'EOF' > build.gradle.kts
+plugins {
+id("com.android.application") version "8.5.2" apply false
+id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+}
+EOF
+​cat << 'EOF' > gradle.properties
+org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+android.useAndroidX=true
+android.nonTransitiveRClass=true
+EOF
+​cat << 'EOF' > app/build.gradle.kts
+plugins {
+id("com.android.application")
+id("org.jetbrains.kotlin.android")
+}
+​android {
+namespace = "com.aurapilot.agent"
+compileSdk = 34
+​defaultConfig {
+applicationId = "com.aurapilot.agent"
+minSdk = 26
+targetSdk = 34
+versionCode = 1
+versionName = "1.0"
+}
+​buildTypes {
+release {
+isMinifyEnabled = false
+}
+}
+​compileOptions {
+sourceCompatibility = JavaVersion.VERSION_17
+targetCompatibility = JavaVersion.VERSION_17
+}
+​kotlinOptions {
+jvmTarget = "17"
+}
+}
+​dependencies {
+implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+}
+EOF
+​cat << 'EOF' > app/src/main/res/values/strings.xml
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+<string name="app_name">AuraPilot AI</string>
+<string name="accessibility_service_desc">AuraPilot AI reads your screen and taps, swipes, and types autonomously for your tasks.</string>
+</resources>
+EOF
+​cat << 'EOF' > app/src/main/res/drawable/ic_launcher.xml
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+android:width="108dp"
+android:height="108dp"
+android:viewportWidth="108"
+android:viewportHeight="108">
+<path
+android:fillColor="#0B1220"
+android:pathData="M0,0h108v108h-108z" />
+<path
+android:fillColor="#38BDF8"
+android:pathData="M54,18 L86,78 L68,78 L54,50 L40,78 L22,78 Z" />
+<path
+android:fillColor="#818CF8"
+android:pathData="M54,58 A10,10 0 1,1 53.99,58 Z" />
+</vector>
+EOF
+​cat << 'EOF' > app/src/main/res/xml/aurapilot_accessibility_config.xml
+<?xml version="1.0" encoding="utf-8"?>
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+android:accessibilityFeedbackType="feedbackGeneric"
+android:accessibilityFlags="flagReportViewIds|flagRetrieveInteractiveWindows"
+android:canPerformGestures="true"
+android:canRetrieveWindowContent="true"
+android:description="@string/accessibility_service_desc"
+android:notificationTimeout="150" />
+EOF
+​cat << 'EOF' > app/src/main/AndroidManifest.xml
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+​<uses-permission android:name="android.permission.INTERNET" />
+<uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+​<application
+android:allowBackup="true"
+android:icon="@drawable/ic_launcher"
+android:label="@string/app_name"
+android:supportsRtl="true"
+android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+android:usesCleartextTraffic="false">
+​<activity
+android:name=".MainActivity"
+android:exported="true">
+<intent-filter>
+<action android:name="android.intent.action.MAIN" />
+<category android:name="android.intent.category.LAUNCHER" />
+</intent-filter>
+</activity>
+​<service
+android:name=".AuraPilotAgentService"
+android:exported="true"
+android:label="@string/app_name"
+android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+<intent-filter>
+<action android:name="android.accessibilityservice.AccessibilityService" />
+</intent-filter>
+<meta-data
+android:name="android.accessibilityservice"
+android:resource="@xml/aurapilot_accessibility_config" />
+</service>
+</application>
+​</manifest>
+EOF
+​cat << 'EOF' > app/src/main/java/com/aurapilot/agent/MainActivity.kt
+package com.aurapilot.agent
+​import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Bundle
+import android.provider.Settings
+import android.text.TextUtils
+import android.view.Gravity
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+​class MainActivity : Activity() {
+​private lateinit var statusBadge: TextView
+private lateinit var apiKeyInput: EditText
+private lateinit var modelInput: EditText
+​private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+​override fun onCreate(savedInstanceState: Bundle?) {
+super.onCreate(savedInstanceState)
+​val prefs = getSharedPreferences("aurapilot_prefs", Context.MODE_PRIVATE)
+val savedKey = prefs.getString("gemini_api_key", "") ?: ""
+val savedModel = prefs.getString("gemini_model", "gemini-3.8-flash") ?: "gemini-3.8-flash"
+​val scroll = ScrollView(this).apply {
+setBackgroundColor(Color.parseColor("#060913"))
+}
+​val root = LinearLayout(this).apply {
+orientation = LinearLayout.VERTICAL
+setPadding(dp(20), dp(42), dp(20), dp(36))
+}
+​val title = TextView(this).apply {
+text = "AuraPilot AI"
+textSize = 28f
+setTypeface(null, Typeface.BOLD)
+setTextColor(Color.WHITE)
+}
+​val subtitle = TextView(this).apply {
+text = "Real Autonomous Android Agent (Home Screen + YouTube + WhatsApp + All Apps)"
+textSize = 13f
+setTextColor(Color.parseColor("#94A3B8"))
+setPadding(0, dp(4), 0, dp(20))
+}
+​statusBadge = TextView(this).apply {
+textSize = 13f
+setTypeface(null, Typeface.BOLD)
+setPadding(dp(16), dp(14), dp(16), dp(14))
+layoutParams = LinearLayout.LayoutParams(
+LinearLayout.LayoutParams.MATCH_PARENT,
+LinearLayout.LayoutParams.WRAP_CONTENT
+).apply { bottomMargin = dp(18) }
+}
+​// Step 1 Card: Gemini API Key
+val card1 = makeCard()
+card1.addView(makeHeading("Step 1: Free Gemini API Key Save Karein"))
+card1.addView(makeHint("Smart decision-making ke liye Google AI Studio se free API key laakar neeche paste karein:"))
+​apiKeyInput = EditText(this).apply {
+hint = "Paste Gemini API Key (AIza...)"
+setText(savedKey)
+setHintTextColor(Color.parseColor("#64748B"))
+setTextColor(Color.WHITE)
+textSize = 13f
+setSingleLine(true)
+setPadding(dp(14), dp(12), dp(14), dp(12))
+background = roundedBg("#070B14", "#334155", 12)
+layoutParams = LinearLayout.LayoutParams(
+LinearLayout.LayoutParams.MATCH_PARENT,
+LinearLayout.LayoutParams.WRAP_CONTENT
+).apply { topMargin = dp(10) }
+}
+card1.addView(apiKeyInput)
+​modelInput = EditText(this).apply {
+hint = "Model ID (default: gemini-3.8-flash)"
+setText(savedModel)
+setHintTextColor(Color.parseColor("#64748B"))
+setTextColor(Color.parseColor("#7DD3FC"))
+textSize = 12f
+setSingleLine(true)
+setPadding(dp(14), dp(10), dp(14), dp(10))
+background = roundedBg("#070B14", "#1E293B", 12)
+layoutParams = LinearLayout.LayoutParams(
+LinearLayout.LayoutParams.MATCH_PARENT,
+LinearLayout.LayoutParams.WRAP_CONTENT
+).apply { topMargin = dp(8) }
+}
+card1.addView(modelInput)
+​val btnRow = LinearLayout(this).apply {
+orientation = LinearLayout.HORIZONTAL
+layoutParams = LinearLayout.LayoutParams(
+LinearLayout.LayoutParams.MATCH_PARENT,
+LinearLayout.LayoutParams.WRAP_CONTENT
+).apply { topMargin = dp(12) }
+}
+​val saveBtn = makeButton("Save Key", "#10B981", "#06130F") {
+val k = apiKeyInput.text.toString().trim()
+val m = modelInput.text.toString().trim().ifEmpty { "gemini-3.8-flash" }
+prefs.edit()
+.putString("gemini_api_key", k)
+.putString("gemini_model", m)
+.apply()
+Toast.makeText(this, "API Key & Model saved!", Toast.LENGTH_SHORT).show()
+}
+saveBtn.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+rightMargin = dp(8)
+}
+​val getKeyBtn = makeButton("Get Free Key", "#1E293B", "#38BDF8") {
+startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey")))
+}
+getKeyBtn.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+​btnRow.addView(saveBtn)
+btnRow.addView(getKeyBtn)
+card1.addView(btnRow)
+​// Step 2 Card: Enable Accessibility Service
+val card2 = makeCard()
+card2.addView(makeHeading("Step 2: AuraPilot Floating Agent ON Karein"))
+card2.addView(makeHint("Isse AuraPilot aapki asli Home Screen, YouTube, WhatsApp aur sabhi apps ke upar aa jayega aur screen dekh kar tap/type kar payega."))
+​val enableBtn = makeButton("Open Accessibility Settings", "#38BDF8", "#060913") {
+startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+}
+enableBtn.layoutParams = LinearLayout.LayoutParams(
+LinearLayout.LayoutParams.MATCH_PARENT,
+LinearLayout.LayoutParams.WRAP_CONTENT
+).apply { topMargin = dp(12) }
+card2.addView(enableBtn)
+​// Android 13/14/15 Restricted Settings helper
+val card3 = makeCard()
+card3.addView(makeHeading("Android 13 / 14 / 15 Users (Important)"))
+card3.addView(makeHint("Agar Accessibility ON karte waqt 'Restricted setting' likha aaye: neeche 'Open App Info' tap karein -> upar right mein 3 dots (⋮) tap karein -> 'Allow restricted settings' dabakar wapas Accessibility ON karein."))
+​val appInfoBtn = makeButton("Open App Info (Allow Restricted)", "#312E81", "#E0E7FF") {
+val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+data = Uri.parse("package:$packageName")
+}
+startActivity(intent)
+}
+appInfoBtn.layoutParams = LinearLayout.LayoutParams(
+LinearLayout.LayoutParams.MATCH_PARENT,
+LinearLayout.LayoutParams.WRAP_CONTENT
+).apply { topMargin = dp(10) }
+card3.addView(appInfoBtn)
+​root.addView(title)
+root.addView(subtitle)
+root.addView(statusBadge)
+root.addView(card1)
+root.addView(card2)
+root.addView(card3)
+​scroll.addView(root)
+setContentView(scroll)
+}
+​override fun onResume() {
+super.onResume()
+refreshAccessibilityStatus()
+}
+​private fun refreshAccessibilityStatus() {
+val active = isAccessibilityEnabled()
+if (active) {
+statusBadge.text = "● STATUS: ACTIVE — Floating AI Bar is running on your phone!"
+statusBadge.setTextColor(Color.parseColor("#6EE7B7"))
+statusBadge.background = roundedBg("#064E3B", "#10B981", 14)
+} else {
+statusBadge.text = "● STATUS: NOT ENABLED — Tap Step 2 below to start AuraPilot"
+statusBadge.setTextColor(Color.parseColor("#FDE68A"))
+statusBadge.background = roundedBg("#451A03", "#F59E0B", 14)
+}
+}
+​private fun isAccessibilityEnabled(): Boolean {
+val expected1 = "packageName/{AuraPilotAgentService::class.java.canonicalName}"
+val expected2 = "$packageName/.AuraPilotAgentService"
+val enabled = Settings.Secure.getString(
+contentResolver,
+Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+) ?: return false
+val splitter = TextUtils.SimpleStringSplitter(':')
+splitter.setString(enabled)
+while (splitter.hasNext()) {
+val svc = splitter.next()
+if (svc.equals(expected1, ignoreCase = true) || svc.equals(expected2, ignoreCase = true)) {
+return true
+}
+}
+return false
+}
+​private fun makeCard(): LinearLayout {
+return LinearLayout(this).apply {
+orientation = LinearLayout.VERTICAL
+setPadding(dp(16), dp(16), dp(16), dp(16))
+background = roundedBg("#0D1324", "#1E293B", 16)
+layoutParams = LinearLayout.LayoutParams(
+LinearLayout.LayoutParams.MATCH_PARENT,
+LinearLayout.LayoutParams.WRAP_CONTENT
+).apply { bottomMargin = dp(14) }
+}
+}
+​private fun makeHeading(textStr: String): TextView {
+return TextView(this).apply {
+text = textStr
+textSize = 15f
+setTypeface(null, Typeface.BOLD)
+setTextColor(Color.WHITE)
+}
+}
+​private fun makeHint(textStr: String): TextView {
+return TextView(this).apply {
+text = textStr
+textSize = 12f
+setTextColor(Color.parseColor("#94A3B8"))
+setPadding(0, dp(6), 0, 0)
+}
+}
+​private fun makeButton(label: String, bgHex: String, textHex: String, onClick: () -> Unit): Button {
+return Button(this).apply {
+text = label
+isAllCaps = false
+textSize = 13f
+setTypeface(null, Typeface.BOLD)
+setTextColor(Color.parseColor(textHex))
+gravity = Gravity.CENTER
+background = roundedBg(bgHex, bgHex, 12)
+setPadding(dp(14), dp(12), dp(14), dp(12))
+setOnClickListener { onClick() }
+}
+}
+​private fun roundedBg(fillHex: String, strokeHex: String, radiusDp: Int): GradientDrawable {
+return GradientDrawable().apply {
+setColor(Color.parseColor(fillHex))
+cornerRadius = dp(radiusDp).toFloat()
+setStroke(dp(1), Color.parseColor(strokeHex))
+}
+}
+}
+EOF
+​cat << 'EOF' > app/src/main/java/com/aurapilot/agent/AuraPilotAgentService.kt
+package com.aurapilot.agent
+​import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.Path
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.io.OutputStreamWriter
+import java.net.HttpURLConnection
+import java.net.URL
+​class AuraPilotAgentService : AccessibilityService() {
+​companion object {
+private const val MAX_AGENT_STEPS = 18
+​private val KNOWN_APP_PACKAGES = mapOf(
+"youtube" to "com.google.android.youtube",
+"whatsapp" to "com.whatsapp",
+"instagram" to "com.instagram.android",
+"chrome" to "com.android.chrome",
+"settings" to "com.android.settings",
+"gmail" to "com.google.android.gm",
+"maps" to "com.google.android.apps.maps",
+"clock" to "com.android.deskclock",
+"google clock" to "com.google.android.deskclock",
+"spotify" to "com.spotify.music",
+"gpay" to "com.google.android.apps.nbu.paisa.user",
+"phonepe" to "com.phonepe.app",
+"paytm" to "net.one97.paytm",
+"zomato" to "com.application.zomato",
+"swiggy" to "in.swiggy.android",
+"playstore" to "com.android.vending",
+"calculator" to "com.google.android.calculator",
+"camera" to "com.android.camera"
+)
+​private val SENSITIVE_KEYWORDS = listOf(
+"pay", "pay now", "proceed to pay", "send money", "place order",
+"confirm payment", "delete", "factory reset", "uninstall", "upi pin"
+)
+}
+​private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+private var activeTaskJob: Job? = null
+​private lateinit var windowManager: WindowManager
+private var floatingRootView: LinearLayout? = null
+private var statusTextView: TextView? = null
+private var commandEditText: EditText? = null
+private var runButton: Button? = null
+private var stopButton: Button? = null
+private var inputPanel: LinearLayout? = null
+private var isOverlayExpanded = false
+private var isOverlayAtTop = true
+​@Volatile
+private var currentForegroundPackage: String = "home"
+​data class ScreenNode(
+val id: Int,
+val text: String,
+val contentDesc: String,
+val viewId: String,
+val className: String,
+val clickable: Boolean,
+val editable: Boolean,
+val cx: Int,
+val cy: Int,
+val nodeRef: AccessibilityNodeInfo
+)
+​private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+​override fun onServiceConnected() {
+super.onServiceConnected()
+windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+createFloatingOverlay()
+showToast("AuraPilot AI Active! Home Screen par floating bar aa gaya hai.")
+}
+​override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+if (event == null) return
+if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+val pkg = event.packageName?.toString()
+if (!pkg.isNullOrBlank() && pkg != packageName) {
+currentForegroundPackage = pkg
+}
+}
+}
+​override fun onInterrupt() {
+stopCurrentTask("Accessibility interrupted")
+}
+​override fun onDestroy() {
+super.onDestroy()
+stopCurrentTask("Service stopped")
+serviceScope.cancel()
+floatingRootView?.let {
+try {
+windowManager.removeView(it)
+} catch (_: Exception) {
+}
+}
+}
+​/* ==================== 1. FLOATING OVERLAY ==================== */
+private fun createFloatingOverlay() {
+val container = LinearLayout(this).apply {
+orientation = LinearLayout.VERTICAL
+setPadding(dp(12), dp(8), dp(12), dp(8))
+background = GradientDrawable().apply {
+setColor(Color.parseColor("#F00B1220"))
+cornerRadius = dp(22).toFloat()
+setStroke(dp(1), Color.parseColor("#38BDF8"))
+}
+}
+​val headerRow = LinearLayout(this).apply {
+orientation = LinearLayout.HORIZONTAL
+gravity = Gravity.CENTER_VERTICAL
+}
+​val statusLabel = TextView(this).apply {
+text = "AuraPilot AI"
+setTextColor(Color.WHITE)
+textSize = 12f
+maxLines = 1
+setPadding(dp(4), dp(2), dp(8), dp(2))
+}
+statusTextView = statusLabel
+​val moveBtn = Button(this).apply {
+text = "↕"
+textSize = 12f
+setTextColor(Color.WHITE)
+minWidth = 0
+minimumWidth = 0
+minHeight = 0
+minimumHeight = 0
+background = GradientDrawable().apply {
+setColor(Color.parseColor("#1E293B"))
+cornerRadius = dp(12).toFloat()
+}
+setPadding(dp(8), dp(4), dp(8), dp(4))
+setOnClickListener { toggleOverlayPosition() }
+}
+​val toggleBtn = Button(this).apply {
+text = "Ask"
+isAllCaps = false
+textSize = 11f
+setTextColor(Color.parseColor("#060913"))
+minWidth = 0
+minimumWidth = 0
+minHeight = 0
+minimumHeight = 0
+background = GradientDrawable().apply {
+setColor(Color.parseColor("#38BDF8"))
+cornerRadius = dp(12).toFloat()
+}
+setPadding(dp(12), dp(4), dp(12), dp(4))
+layoutParams = LinearLayout.LayoutParams(
+LinearLayout.LayoutParams.WRAP_CONTENT,
+LinearLayout.LayoutParams.WRAP_CONTENT
+).apply { leftMargin = dp(6) }
+setOnClickListener { toggleOverlayExpansion(this) }
+}
+​headerRow.addView(statusLabel)
+headerRow.addView(moveBtn)
+headerRow.addView(toggleBtn)
+container.addView(headerRow)
+​val panel = LinearLayout(this).apply {
+orientation = LinearLayout.VERTICAL
+visibility = View.GONE
+setPadding(0, dp(8), 0, dp(2))
+}
+​val input = EditText(this).apply {
+hint = "e.g. YouTube par Arijit Singh song chalao"
+setHintTextColor(Color.parseColor("#94A3B8"))
+setTextColor(Color.WHITE)
+textSize = 13f
+setPadding(dp(12), dp(10), dp(12), dp(10))
+background = GradientDrawable().apply {
+setColor(Color.parseColor("#1E293B"))
+cornerRadius = dp(12).toFloat()
+}
+}
+commandEditText = input
+​val actionRow = LinearLayout(this).apply {
+orientation = LinearLayout.HORIZONTAL
+setPadding(0, dp(8), 0, 0)
+}
+​val btnRun = Button(this).apply {
+text = "Run Task"
+isAllCaps = false
+textSize = 12f
+setTextColor(Color.parseColor("#060913"))
+background = GradientDrawable().apply {
+setColor(Color.parseColor("#10B981"))
+cornerRadius = dp(12).toFloat()
+}
+setPadding(dp(14), dp(8), dp(14), dp(8))
+setOnClickListener {
+val cmd = commandEditText?.text?.toString()?.trim().orEmpty()
+if (cmd.isNotEmpty()) {
+isOverlayExpanded = false
+panel.visibility = View.GONE
+toggleBtn.text = "Ask"
+setOverlayFocusable(false)
+startAutonomousGoal(cmd)
+} else {
+showToast("Koi task likhein!
